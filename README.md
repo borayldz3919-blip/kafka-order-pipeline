@@ -43,7 +43,8 @@ flowchart LR
 * **orders topic** has 6 partitions, each copied to all 3 brokers (replication factor 3, `min.insync.replicas=2`). One broker can fail without losing data or availability.
 * **payment-service** charges the customer. Run 1 to 6 instances: Kafka divides the 6 partitions between them.
 * **notification-service** sends a confirmation e-mail (printed to the terminal). Being a separate group, it receives every event too, with its own offsets.
-* **Kafka UI** (http://localhost:8080) shows topics, partitions, messages, consumer groups and lag.
+* **Demo panel** (http://localhost:5000) is the web page used for the live demo: buttons to send orders, start/stop/crash services and stop brokers, with a live view of partitions, consumers and payments (see below).
+* **Kafka UI** (http://localhost:8080) is an open-source tool ([Kafbat UI](https://github.com/kafbat/kafka-ui)) to browse the cluster itself: topics, partitions, messages, consumer groups and lag.
 
 ### Example event
 
