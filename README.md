@@ -120,6 +120,10 @@ customer is charged exactly once.
 
 **Requirements:** Docker Desktop, and Python 3.9 or newer.
 
+> **Note:** `localhost` means *your own computer*. The addresses below
+> (http://localhost:5000 for the demo panel, http://localhost:8080 for Kafka UI)
+> only open **after** you start the project on your machine with one of the options below.
+
 ### Option A: one click (Windows)
 
 Double-click **`start_demo.bat`**. It starts the Kafka cluster, prepares Python,
