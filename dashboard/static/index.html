@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Kafka Order Pipeline · Live demo</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #f5f4f0; --card: #ffffff; --ink: #1d1d1b; --muted: #6b6a66; --line: #e3e1da;
+    --control: #ffffff; --control-hover: #faf9f6; --line-hover: #b9b6ad; --soft: #f3f2ee;
+    --primary-bg: #1d1d1b; --primary-ink: #ffffff; --primary-hover: #333333;
+    --green: #1f8a5b; --green-bg: #e3f4ec; --green-line: #b9e2cd;
+    --red: #c23b2e; --red-bg: #fbe9e7; --red-line: #efb3ab;
+    --amber: #a86500; --amber-bg: #fdf1dc; --amber-line: #f0d49f; --blue: #2563b8;
+    --p1: #2563b8; --p2: #7c3aed; --p3: #0f8a7e; --notif: #b4530b;
+    --log-bg: #1b1b1a; --empty: #b0aea6; --pop: #fff6c2;
+    --mono: ui-monospace, "Cascadia Mono", Consolas, "SF Mono", monospace;
+    color-scheme: light;
+  }
+  /* Dark theme: soft charcoal, not pure black; muted accents that do not glare. */
+  html[data-theme="dark"] {
+    --bg: #15171a; --card: #1e2125; --ink: #e4e2dc; --muted: #9a978f; --line: #2e3237;
+    --control: #262a2f; --control-hover: #2e3338; --line-hover: #4a4f56; --soft: #2a2e33;
+    --primary-bg: #e4e2dc; --primary-ink: #15171a; --primary-hover: #cfccc4;
+    --green: #4cc38a; --green-bg: #1b3428; --green-line: #2c5a43;
+    --red: #f07a6e; --red-bg: #3a2220; --red-line: #6a3530;
+    --amber: #e6b25c; --amber-bg: #352b1a; --amber-line: #5e4a26; --blue: #6aa3ef;
+    --p1: #3b7bd4; --p2: #8b5cf0; --p3: #1f9d8f; --notif: #c96a24;
+    --log-bg: #111315; --empty: #5f5d58; --pop: #4a4220;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 15px/1.45 "Segoe UI", system-ui, -apple-system, sans-serif; }
+  header { display: flex; align-items: center; gap: 18px; padding: 14px 24px;
+           background: var(--card); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  h1 { font-size: 20px; margin: 0; font-weight: 600; letter-spacing: -0.01em; }
+  h1 small { font-weight: 400; color: var(--muted); font-size: 14px; margin-left: 8px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted);
+       margin: 0 0 12px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+  h2 .hint { text-transform: none; letter-spacing: 0; font-weight: 400; }
+  .spacer { flex: 1; }
+  main { padding: 18px 24px 40px; display: grid; gap: 18px;
+         grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+  .full { grid-column: 1 / -1; }
+  button { font: inherit; font-size: 14px; border: 1px solid var(--line); background: var(--control); color: var(--ink);
+           padding: 7px 13px; border-radius: 8px; cursor: pointer; white-space: nowrap; }
+  button:hover { border-color: var(--line-hover); background: var(--control-hover); }
+  button.primary { background: var(--primary-bg); color: var(--primary-ink); border-color: var(--primary-bg); }
+  button.primary:hover { background: var(--primary-hover); }
+  button.danger { color: var(--red); border-color: var(--red-line); }
+  button.warn { color: var(--amber); border-color: var(--amber-line); }
+  button.on { background: var(--green); border-color: var(--green); color: #fff; }
+  button.small { font-size: 12px; padding: 4px 9px; }
+  select { font: inherit; font-size: 14px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--control); color: var(--ink); }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px;
+          font-size: 13px; border: 1px solid var(--line); background: var(--control); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #bbb; display: inline-block; }
+  .dot.up, .dot.running { background: var(--green); }
+  .dot.down, .dot.crashed { background: var(--red); }
+  .dot.starting, .dot.stopping { background: #e0a100; }
+  .banner { grid-column: 1 / -1; background: var(--amber-bg); color: var(--amber); border: 1px solid var(--amber-line);
+            border-radius: 10px; padding: 10px 14px; font-size: 14px; }
+
+  /* producer */
+  .sent { font-family: var(--mono); font-size: 12.5px; color: var(--muted); margin-top: 10px;
+          display: flex; gap: 6px; flex-wrap: wrap; min-height: 24px; }
+  .sent span { background: var(--soft); padding: 2px 8px; border-radius: 6px; }
+
+  /* partitions */
+  .lane { display: grid; grid-template-columns: 46px 118px minmax(0, 1fr) 112px 62px;
+          align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid var(--line); }
+  .lane:first-of-type { border-top: 0; }
+  .lane-head { font-size: 12px; color: var(--muted); padding: 0 0 6px; border: 0; }
+  .ptag { font-weight: 700; font-family: var(--mono); font-size: 15px; }
+  .meta { font-size: 12px; color: var(--muted); line-height: 1.35; }
+  .meta b { color: var(--ink); font-weight: 600; }
+  .msgs { display: flex; gap: 5px; overflow: hidden; justify-content: flex-end;
+          -webkit-mask-image: linear-gradient(to right, transparent 0, #000 28px); mask-image: linear-gradient(to right, transparent 0, #000 28px); }
+  .chip { flex: none; font-size: 12px; padding: 3px 7px; border-radius: 6px; background: var(--soft);
+          border-left: 4px solid #999; font-family: var(--mono); white-space: nowrap; }
+  .chip i { font-style: normal; color: var(--muted); }
+  .chip.dup { background: var(--red-bg); outline: 1px solid var(--red-line); }
+  .chip.dup::after { content: " DUP"; color: var(--red); font-weight: 700; }
+  .chip.new { animation: pop .8s ease-out; }
+  @keyframes pop { from { transform: scale(1.25); background: var(--pop); } }
+  .owner { font-size: 13px; font-weight: 600; padding: 3px 9px; border-radius: 999px; text-align: center; color: #fff; }
+  .owner.none { background: var(--soft); color: var(--red); font-weight: 500; }
+  .lag { text-align: right; font-family: var(--mono); font-size: 13px; }
+  .lag.hot { color: var(--red); font-weight: 700; }
+  .empty { color: var(--empty); font-size: 12px; font-style: italic; }
+
+  /* consumers */
+  .inst { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px;
+          border-left: 5px solid var(--line); }
+  .inst-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .inst-name { font-weight: 600; }
+  .inst-status { font-size: 12px; color: var(--muted); }
+  .parts { display: flex; gap: 4px; }
+  .parts span { font-family: var(--mono); font-size: 12px; padding: 1px 6px; border-radius: 5px; background: var(--soft); }
+  .log { font-family: var(--mono); font-size: 12px; background: var(--log-bg); color: #d6d4cc; border-radius: 8px;
+         padding: 8px 10px; margin-top: 8px; height: 132px; overflow: hidden; white-space: pre;
+         display: flex; flex-direction: column; justify-content: flex-end; }
+  .log .ok { color: #5fd49a; } .log .bad { color: #ff7b6e; font-weight: 700; }
+  .log .rb { color: #f5c451; } .log .em { color: #7fb2ff; } .log .dim { color: #8a887f; }
+  .inst.off { opacity: .6; }
+
+  /* payments */
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 14px; }
+  .stat { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
+  .stat .n { font-size: 30px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .stat .l { font-size: 12.5px; color: var(--muted); }
+  .stat.good { background: var(--green-bg); border-color: var(--green-line); } .stat.good .n { color: var(--green); }
+  .stat.bad { background: var(--red-bg); border-color: var(--red-line); } .stat.bad .n { color: var(--red); }
+  .stat.dupe .n { color: var(--red); }
+  .twocol { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th { text-align: left; font-weight: 500; color: var(--muted); font-size: 12px; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+  td { white-space: nowrap; padding: 5px 6px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+  td.r, th.r { text-align: right; }
+  .cust { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Kafka Order Pipeline <small>live demo · topic <b>orders</b> · 6 partitions · replication factor 3</small></h1>
+  <div class="spacer"></div>
+  <div class="row" id="brokers"></div>
+  <button class="small" id="themeBtn" onclick="toggleTheme()"></button>
+  <a href="http://localhost:8080" target="_blank"><button class="small">Kafka UI ↗</button></a>
+  <button class="small danger" onclick="resetDemo()">Reset demo</button>
+</header>
+
+<main>
+  <div id="banner" class="banner" style="display:none"></div>
+
+  <section class="card full">
+    <h2>Producer · order-service <span class="hint">key = customer_id · enable.idempotence = true · acks = all</span></h2>
+    <div class="row">
+      <button class="primary" onclick="send({count:1})">Send 1 order</button>
+      <button onclick="send({count:5})">Send 5 orders</button>
+      <span style="width:10px"></span>
+      <select id="cust"></select>
+      <button onclick="send({count:5, customer: val('cust')})">Send 5 for this customer</button>
+      <span style="width:10px"></span>
+      <button class="warn" onclick="send({count:1, duplicate:true})">Send the same event twice</button>
+      <div class="spacer"></div>
+      <button id="streamBtn" onclick="toggleStream()">▶ Stream 1 order / s</button>
+    </div>
+    <div class="sent" id="sent"></div>
+  </section>
+
+  <section class="card">
+    <h2>Partitions <span class="hint">newest messages on the right · owner = payment-service instance reading it</span></h2>
+    <div class="lane lane-head"><div>part.</div><div>leader · in-sync</div><div style="text-align:right">messages (offset)</div><div style="text-align:center">owner</div><div style="text-align:right">lag</div></div>
+    <div id="lanes"></div>
+  </section>
+
+  <section class="card" style="grid-row: span 2">
+    <h2>Consumer group · payment-service <span class="hint" id="groupState"></span></h2>
+    <div id="payments-instances"></div>
+    <h2 style="margin-top:16px">Consumer group · notification-service</h2>
+    <div id="notif-instance"></div>
+  </section>
+
+  <section class="card">
+    <h2>Payments · idempotency check</h2>
+    <div class="hint" style="font-size:13px;color:var(--muted);margin:-6px 0 12px">payments.event_id is the PRIMARY KEY, so a re-delivered event can never be charged twice.</div>
+    <div class="stats" id="stats"></div>
+    <div class="twocol">
+      <div>
+        <table><thead><tr><th>customer</th><th class="r">payments</th><th class="r">total charged</th></tr></thead><tbody id="perCustomer"></tbody></table>
+      </div>
+      <div>
+        <table><thead><tr><th>caught at</th><th>customer</th><th>order</th><th>event</th><th>by</th></tr></thead><tbody id="dups"></tbody></table>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+function applyTheme(t) {
+  document.documentElement.dataset.theme = t;
+  document.getElementById("themeBtn").textContent = t === "dark" ? "☀ Light" : "☾ Dark";
+  try { localStorage.setItem("theme", t); } catch (e) {}
+}
+function toggleTheme() { applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"); }
+let savedTheme = "dark";
+try { savedTheme = localStorage.getItem("theme") || "dark"; } catch (e) {}
+applyTheme(savedTheme);
+
+const INST_COLORS = { "payment-1": "var(--p1)", "payment-2": "var(--p2)", "payment-3": "var(--p3)", "notification": "var(--notif)" };
+const CUST_COLORS = ["#2563b8", "#c2410c", "#0f8a7e", "#7c3aed", "#b8860b", "#be185d"];
+let S = null, customersFilled = false, seenChips = new Set(), firstRender = true;
+
+const val = id => document.getElementById(id).value;
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const custColor = c => S && S.customers ? CUST_COLORS[Math.max(0, S.customers.indexOf(c)) % CUST_COLORS.length] : "#999";
+const post = (url, body) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) }).then(refresh);
+
+function send(b) { post("/api/send", b); }
+function toggleStream() { post("/api/stream", { on: !(S && S.stream) }); }
+function inst(name, action) { post(`/api/instance/${name}/${action}`); }
+function broker(id, action) { post(`/api/broker/${id}/${action}`); }
+function resetDemo() {
+  if (!confirm("Stop all services, delete all payments and recreate the topic?")) return;
+  document.getElementById("banner").style.display = "block";
+  document.getElementById("banner").textContent = "Resetting… (about 10 seconds)";
+  post("/api/reset").then(() => { seenChips.clear(); firstRender = true; });
+}
+
+function colourLog(line) {
+  const l = esc(line);
+  if (/DUPLICATE|CRASH|Error|Traceback|failed/i.test(line)) return `<span class="bad">${l}</span>`;
+  if (/CHARGED/.test(line)) return `<span class="ok">${l}</span>`;
+  if (/REBALANCE|REPLAY|will crash/.test(line)) return `<span class="rb">${l}</span>`;
+  if (/EMAIL/.test(line)) return `<span class="em">${l}</span>`;
+  return `<span class="dim">${l}</span>`;
+}
+
+function render() {
+  if (!S) return;
+  const banner = document.getElementById("banner");
+  if (!S.ok) { banner.style.display = "block"; banner.textContent = "Waiting for Kafka… " + (S.error || ""); }
+  else if (!banner.textContent.startsWith("Resetting") || S.ok) banner.style.display = "none";
+
+  if (!customersFilled && S.customers) {
+    document.getElementById("cust").innerHTML = S.customers.map(c => `<option>${c}</option>`).join("");
+    customersFilled = true;
+  }
+
+  // brokers
+  document.getElementById("brokers").innerHTML = (S.brokers || []).map(b => `
+    <span class="pill"><span class="dot ${b.up ? "up" : "down"}"></span>broker-${b.id}
+      <button class="small ${b.up ? "danger" : ""}" style="padding:1px 7px" onclick="broker(${b.id}, '${b.up ? "stop" : "start"}')">${b.up ? "stop" : "start"}</button></span>`).join("");
+
+  // stream button
+  const sb = document.getElementById("streamBtn");
+  sb.classList.toggle("on", !!S.stream);
+  sb.textContent = S.stream ? "■ Streaming… click to stop" : "▶ Stream 1 order / s";
+
+  document.getElementById("sent").innerHTML = (S.sent || []).slice(0, 8).map(s => s.error
+    ? `<span style="color:var(--red)">${esc(s.error)}</span>`
+    : `<span>${s.time} → P${s.partition}@${s.offset} ${esc(s.customer)} #${s.order_id}</span>`).join("");
+
+  // partitions
+  document.getElementById("lanes").innerHTML = (S.partitions || []).map(p => {
+    const chips = p.messages.length ? p.messages.map(m => {
+      const key = `${p.id}:${m.offset}`, isNew = !firstRender && !seenChips.has(key);
+      seenChips.add(key);
+      return `<span class="chip ${m.dup ? "dup" : ""} ${isNew ? "new" : ""}" style="border-left-color:${custColor(m.customer)}" title="order #${m.order_id} · ${esc(m.product)} · $${m.amount} · event ${m.event}">${esc(m.customer)} <i>${m.offset}</i></span>`;
+    }).join("") : `<span class="empty">empty</span>`;
+    const owner = p.owner
+      ? `<div class="owner" style="background:${INST_COLORS[p.owner] || "#555"}">${esc(p.owner)}</div>`
+      : `<div class="owner none">nobody</div>`;
+    const isrOk = p.isr.length === p.replicas.length;
+    return `<div class="lane">
+      <div class="ptag">P${p.id}</div>
+      <div class="meta">leader <b>broker-${p.leader}</b><br><span style="color:${isrOk ? "inherit" : "var(--red)"}">in-sync ${p.isr.length}/${p.replicas.length} [${p.isr.join(",")}]</span></div>
+      <div class="msgs">${chips}</div>
+      ${owner}
+      <div class="lag ${p.lag > 0 ? "hot" : ""}">${p.lag}</div>
+    </div>`;
+  }).join("");
+
+  // consumers
+  const members = {};
+  (S.payment_group?.members || []).forEach(m => members[m.name] = m.partitions);
+  (S.notification_group?.members || []).forEach(m => members[m.name] = m.partitions);
+  document.getElementById("groupState").textContent = S.payment_group
+    ? `state ${S.payment_group.state.toLowerCase()} · ${S.payment_group.members.length} member(s)` : "";
+
+  const card = (name, buttons) => {
+    const i = S.instances[name], parts = members[name] || [];
+    const status = i.status === "starting" ? "joining group…" : i.status;
+    return `<div class="inst ${i.status === "running" || i.status === "starting" ? "" : "off"}" style="border-left-color:${INST_COLORS[name]}">
+      <div class="inst-head">
+        <span class="dot ${i.status}"></span><span class="inst-name">${name}</span>
+        <span class="inst-status">${status}</span>
+        <span class="parts">${parts.map(p => `<span>P${p}</span>`).join("")}</span>
+        <div class="spacer"></div>${buttons(i)}
+      </div>
+      <div class="log">${i.log.map(colourLog).join("\n") || '<span class="dim">not running</span>'}</div>
+    </div>`;
+  };
+  const running = i => i.status === "running" || i.status === "starting";
+  document.getElementById("payments-instances").innerHTML = ["payment-1", "payment-2", "payment-3"].map(n => card(n, i =>
+    running(i)
+      ? `<button class="small" onclick="inst('${n}','stop')">Stop</button>
+         <button class="small danger" onclick="inst('${n}','crash')" title="Charge the next payment, then die before committing the offset">Crash on next payment</button>`
+      : `<button class="small primary" onclick="inst('${n}','start')">${i.status === "crashed" ? "Restart" : "Start"}</button>`
+  )).join("");
+  document.getElementById("notif-instance").innerHTML = card("notification", i =>
+    running(i)
+      ? `<button class="small" onclick="inst('notification','stop')">Stop</button>
+         <button class="small warn" onclick="inst('notification','replay')">Replay from offset 0</button>`
+      : `<button class="small primary" onclick="inst('notification','start')">Start</button>`);
+
+  // payments
+  const pay = S.payments;
+  if (pay) {
+    const ok = pay.total === pay.distinct;
+    document.getElementById("stats").innerHTML = `
+      <div class="stat"><div class="n">${pay.total}</div><div class="l">payments charged</div></div>
+      <div class="stat"><div class="n">${pay.distinct}</div><div class="l">distinct events</div></div>
+      <div class="stat dupe"><div class="n">${pay.duplicates}</div><div class="l">duplicates caught &amp; skipped</div></div>
+      <div class="stat ${ok ? "good" : "bad"}"><div class="n">${ok ? "✓" : "✗"}</div><div class="l">${ok ? "no event was charged twice" : "DOUBLE CHARGE!"}</div></div>`;
+    document.getElementById("perCustomer").innerHTML = pay.per_customer.map(c =>
+      `<tr><td><span class="cust" style="background:${custColor(c.customer)}"></span>${esc(c.customer)}</td><td class="r">${c.count}</td><td class="r">$${c.total.toFixed(2)}</td></tr>`).join("")
+      || `<tr><td colspan="3" class="empty">no payments yet</td></tr>`;
+    document.getElementById("dups").innerHTML = pay.recent_duplicates.map(d =>
+      `<tr><td>${d.time}</td><td>${esc(d.customer)}</td><td>#${d.order_id}</td><td style="font-family:var(--mono)">${d.event}</td><td>${esc(d.by)}</td></tr>`).join("")
+      || `<tr><td colspan="5" class="empty">none yet</td></tr>`;
+  }
+  firstRender = false;
+}
+
+function refresh() {
+  return fetch("/api/state").then(r => r.json()).then(s => { S = s; render(); }).catch(() => {
+    const b = document.getElementById("banner");
+    b.style.display = "block"; b.textContent = "Dashboard server is not reachable. Is `python -m dashboard.app` running?";
+  });
+}
+refresh();
+setInterval(refresh, 1000);
+</script>
+</body>
+</html>
